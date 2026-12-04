@@ -1,0 +1,84 @@
+# Local stack: `docker compose up --build` runs everything.
+# Data stores only (for `pnpm dev` on the host):
+#   docker compose up -d postgres redis storage storage-init
+name: wayfix
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://wayfix:wayfix@postgres:5432/wayfix
+  REDIS_URL: redis://redis:6379
+  S3_ENDPOINT: http://storage:9000
+  S3_BUCKET: wayfix
+  S3_ACCESS_KEY: wayfix
+  S3_SECRET_KEY: wayfix-dev-secret
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: wayfix
+      POSTGRES_PASSWORD: wayfix
+      POSTGRES_DB: wayfix
+    ports: ["5432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wayfix -d wayfix"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8.8.4
+    ports: ["6379:6379"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # S3-compatible object storage. MinIO no longer publishes images; see docs/decisions/0001.
+  storage:
+    image: rustfs/rustfs:1.0.6
+    environment:
+      RUSTFS_ACCESS_KEY: wayfix
+      RUSTFS_SECRET_KEY: wayfix-dev-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [storage-data:/data]
+
+  # One-shot job that creates the bucket through the plain S3 API.
+  storage-init:
+    image: amazon/aws-cli:latest
+    depends_on: [storage]
+    environment:
+      AWS_ACCESS_KEY_ID: wayfix
+      AWS_SECRET_ACCESS_KEY: wayfix-dev-secret
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in $$(seq 1 30); do
+          aws --endpoint-url http://storage:9000 s3api head-bucket --bucket wayfix 2>/dev/null && exit 0
+          aws --endpoint-url http://storage:9000 s3 mb s3://wayfix && exit 0
+          sleep 2
+        done
+        exit 1
+
+  web:
+    build: { context: ., target: web }
+    environment: *app-env
+    ports: ["3000:3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    build: { context: ., target: worker }
+    environment: *app-env
+    depends_on:
+      redis: { condition: service_healthy }
+
+volumes:
+  postgres-data:
+  redis-data:
+  storage-data:
