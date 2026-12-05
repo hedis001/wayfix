@@ -10,6 +10,12 @@ x-app-env: &app-env
   S3_BUCKET: wayfix
   S3_ACCESS_KEY: wayfix
   S3_SECRET_KEY: wayfix-dev-secret
+  # Lets the local stack scan the Broken Shop, which lives on a private Docker address.
+  # Never set this in production.
+  SCAN_HOST_ALLOWLIST: benchmark-shop
+  SCAN_RATE_LIMIT_PER_DAY: "500"
+  # Plain-language explanations need a key; without one the report shows axe's own text.
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
 
 services:
   postgres:
@@ -64,19 +70,34 @@ services:
         done
         exit 1
 
+  # One-shot job that applies database migrations before the apps start.
+  migrate:
+    build: { context: ., target: migrate }
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
   web:
     build: { context: ., target: web }
     environment: *app-env
     ports: ["3000:3000"]
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
   worker:
     build: { context: ., target: worker }
     environment: *app-env
+    # Chromium needs more shared memory than Docker's 64 MB default.
+    shm_size: 1gb
     depends_on:
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+      storage-init: { condition: service_completed_successfully }
+
+  benchmark-shop:
+    build: { context: ., target: benchmark-shop }
+    ports: ["3100:3100"]
 
 volumes:
   postgres-data:

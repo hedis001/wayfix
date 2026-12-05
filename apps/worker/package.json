@@ -11,8 +11,14 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@wayfix/ai": "workspace:*",
+    "@wayfix/db": "workspace:*",
+    "@wayfix/issues": "workspace:*",
+    "@wayfix/scanner": "workspace:*",
     "@wayfix/shared": "workspace:*",
+    "@wayfix/storage": "workspace:*",
     "bullmq": "6.7.8",
-    "ioredis": "6.0.0"
+    "ioredis": "6.0.0",
+    "playwright": "1.65.2"
   }
 }

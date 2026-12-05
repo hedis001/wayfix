@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { WORKER_HEARTBEAT_KEY, overallStatus, type HealthResponse } from "@wayfix/shared";
-import { redis, sql } from "@/lib/clients";
+import { db, ensureRedis, redis } from "@/lib/clients";
 
 const TIMEOUT_MS = 3000;
 
@@ -16,14 +16,10 @@ async function check(probe: () => Promise<boolean>): Promise<"ok" | "down"> {
   }
 }
 
-async function ensureRedis(): Promise<void> {
-  if (redis.status === "wait" || redis.status === "end") await redis.connect();
-}
-
 /** Database, Redis, object storage and worker liveness. Public. */
 export async function GET() {
   const [database, redisStatus, storage, worker] = await Promise.all([
-    check(async () => (await sql`select 1 as ok`).length === 1),
+    check(async () => (await db.$client`select 1 as ok`).length === 1),
     check(async () => {
       await ensureRedis();
       return (await redis.ping()) === "PONG";
