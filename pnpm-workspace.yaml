@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  esbuild: false
+  msgpackr-extract: false
+minimumReleaseAgeExclude:
+  - "@anthropic-ai/sdk@1.17.0"

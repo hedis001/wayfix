@@ -1,0 +1,19 @@
+{
+  "name": "@wayfix/ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
+    "@wayfix/shared": "workspace:*",
+    "zod": "4.6.7"
+  }
+}
