@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { SiteHeader } from "@/components/site-header";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -18,13 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         >
           Skip to content
         </a>
-        <header className="border-b print:hidden border-neutral-200 dark:border-neutral-800">
-          <div className="mx-auto flex max-w-4xl items-center px-6 py-4">
-            <Link href="/" className="text-lg font-semibold tracking-tight">
-              Wayfix
-            </Link>
-          </div>
-        </header>
+        <SiteHeader />
         <main
           id="main"
           tabIndex={-1}

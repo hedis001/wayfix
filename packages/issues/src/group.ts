@@ -15,12 +15,15 @@ export type FindingInput = {
   help: string;
   pageUrl: string;
   element: (ElementSignature & { inForm: boolean }) | null;
+  /** Dark-mode findings form their own issues: the fix is in different styles. */
+  colorScheme?: "light" | "dark";
 };
 
 export type GroupedIssue = {
   fingerprint: string;
   ruleId: string;
   resultType: FindingInput["resultType"];
+  colorScheme: "light" | "dark";
   impact: Impact | null;
   title: string;
   wcagCriteria: string[];
@@ -52,7 +55,19 @@ export const PAGE_STRUCTURE_RULES: ReadonlySet<string> = new Set([
   "document-title",
   "meta-viewport",
   "meta-viewport-large",
+  "kbd-skip-link",
+  "kbd-focus-order",
 ]);
+
+/** The issue a finding belongs to; the worker uses it to cap crops per issue while scanning. */
+export function issueFingerprint(
+  finding: Pick<FindingInput, "ruleId" | "resultType" | "colorScheme" | "element">,
+): string {
+  // A violation and a "needs review" of the same rule are different questions for the user.
+  const element = PAGE_STRUCTURE_RULES.has(finding.ruleId) ? null : finding.element;
+  const scheme = finding.colorScheme === "dark" ? ":dark" : "";
+  return fingerprint(`${finding.ruleId}:${finding.resultType}${scheme}`, element);
+}
 
 /**
  * Groups findings into issues by fingerprint, then scores each issue.
@@ -61,9 +76,7 @@ export const PAGE_STRUCTURE_RULES: ReadonlySet<string> = new Set([
 export function groupFindings(findings: readonly FindingInput[]): GroupedIssue[] {
   const groups = new Map<string, FindingInput[]>();
   for (const finding of findings) {
-    // A violation and a "needs review" of the same rule are different questions for the user.
-    const element = PAGE_STRUCTURE_RULES.has(finding.ruleId) ? null : finding.element;
-    const fp = fingerprint(`${finding.ruleId}:${finding.resultType}`, element);
+    const fp = issueFingerprint(finding);
     const list = groups.get(fp);
     if (list) list.push(finding);
     else groups.set(fp, [finding]);
@@ -87,6 +100,7 @@ export function groupFindings(findings: readonly FindingInput[]): GroupedIssue[]
       fingerprint: fp,
       ruleId: first.ruleId,
       resultType: first.resultType,
+      colorScheme: first.colorScheme ?? "light",
       impact,
       title: first.help,
       wcagCriteria,

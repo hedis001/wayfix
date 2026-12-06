@@ -14,8 +14,15 @@ x-app-env: &app-env
   # Never set this in production.
   SCAN_HOST_ALLOWLIST: benchmark-shop
   SCAN_RATE_LIMIT_PER_DAY: "500"
+  SCAN_CRAWL_LIMIT_PER_DAY: "500"
+  # Local only: lets benchmark runs crawl the Broken Shop without a verified site.
+  SCAN_MAX_PAGES_ANONYMOUS: "50"
   # Plain-language explanations need a key; without one the report shows axe's own text.
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  # Sign in with GitHub (see the README). Without these, sign-in shows "not configured".
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+  APP_URL: http://localhost:3000
 
 services:
   postgres:

@@ -11,6 +11,7 @@ import {
   issues,
   pages,
   ruleExplanations,
+  sql,
   type Audit,
   type Finding,
   type Issue,
@@ -23,7 +24,16 @@ import { isUuid } from "@/lib/api";
 
 export type AuditSummary = Pick<
   Audit,
-  "id" | "status" | "startUrl" | "createdAt" | "startedAt" | "finishedAt" | "error" | "stats"
+  | "id"
+  | "status"
+  | "startUrl"
+  | "pageLimit"
+  | "createdAt"
+  | "startedAt"
+  | "finishedAt"
+  | "error"
+  | "stats"
+  | "progress"
 >;
 
 export async function getAudit(id: string): Promise<AuditSummary | null> {
@@ -34,11 +44,13 @@ export async function getAudit(id: string): Promise<AuditSummary | null> {
       id: audits.id,
       status: audits.status,
       startUrl: audits.startUrl,
+      pageLimit: audits.pageLimit,
       createdAt: audits.createdAt,
       startedAt: audits.startedAt,
       finishedAt: audits.finishedAt,
       error: audits.error,
       stats: audits.stats,
+      progress: audits.progress,
     })
     .from(audits)
     .where(eq(audits.id, id));
@@ -139,14 +151,21 @@ export function issueSummaryJson(issue: IssueWithExplanation) {
 
 export type ReportFinding = Pick<
   Finding,
-  "id" | "issueId" | "selector" | "htmlSnippet" | "failureSummary" | "cropKey" | "viewport"
+  | "id"
+  | "issueId"
+  | "selector"
+  | "htmlSnippet"
+  | "failureSummary"
+  | "cropKey"
+  | "viewport"
+  | "colorScheme"
 > & { pageUrl: string; pageTitle: string | null };
 
 export type FullReport = {
   audit: AuditSummary;
   pages: Pick<
     Page,
-    "id" | "url" | "finalUrl" | "title" | "statusCode" | "viewport" | "scannedAt"
+    "id" | "url" | "finalUrl" | "title" | "statusCode" | "viewport" | "scannedAt" | "depth"
   >[];
   issues: (IssueWithExplanation & { findings: ReportFinding[] })[];
 };
@@ -172,9 +191,11 @@ export async function getFullReport(
         statusCode: pages.statusCode,
         viewport: pages.viewport,
         scannedAt: pages.scannedAt,
+        depth: pages.depth,
       })
       .from(pages)
-      .where(eq(pages.auditId, auditId)),
+      .where(eq(pages.auditId, auditId))
+      .orderBy(asc(pages.depth), asc(pages.scannedAt)),
     getIssues(auditId, locale),
   ]);
 
@@ -190,13 +211,15 @@ export async function getFullReport(
             failureSummary: findings.failureSummary,
             cropKey: findings.cropKey,
             viewport: findings.viewport,
-            pageUrl: pages.url,
+            colorScheme: findings.colorScheme,
+            pageUrl: sql<string>`coalesce(${pages.finalUrl}, ${pages.url})`,
             pageTitle: pages.title,
           })
           .from(findings)
           .innerJoin(pages, eq(findings.pageId, pages.id))
           .where(eq(pages.auditId, auditId))
-          .orderBy(asc(findings.id));
+          // Occurrences with a close-up first, so the few listed per issue show the most.
+          .orderBy(sql`${findings.cropKey} is null`, asc(pages.scannedAt), asc(findings.id));
 
   const byIssue = new Map<string, ReportFinding[]>();
   for (const row of findingRows) {

@@ -27,7 +27,27 @@ export async function takeDailyToken(
   return { allowed: count <= limit, remaining: Math.max(0, limit - count) };
 }
 
-export function scanLimitPerDay(): number {
+function positive(value: string | undefined, fallback: number): number {
+  const n = Number(value ?? fallback);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+/** Crawls (more than one page) have their own, smaller daily allowance (plan: 10 per day). */
+export function crawlLimitPerDay(): number {
+  return positive(process.env.SCAN_CRAWL_LIMIT_PER_DAY, 10);
+}
+
+/**
+ * Most pages an audit may crawl without a verified site. The plan requires domain verification
+ * above 5 pages; local setups (benchmarks) may raise it with SCAN_MAX_PAGES_ANONYMOUS.
+ */
+export function maxUnverifiedPages(): number {
+  return Math.min(positive(process.env.SCAN_MAX_PAGES_ANONYMOUS, 5), 50);
+}
+
+/** Single-page checks a day: per IP when anonymous, per account (plan: 50) when signed in. */
+export function scanLimitPerDay(signedIn = false): number {
+  if (signedIn) return positive(process.env.SCAN_USER_LIMIT_PER_DAY, 50);
   const value = Number(process.env.SCAN_RATE_LIMIT_PER_DAY ?? 5);
   return Number.isFinite(value) && value > 0 ? value : 5;
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { plainRuleText } from "@wayfix/issues";
 import { ImpactBadge } from "@/components/impact-badge";
 import { ScanProgress } from "@/components/scan-progress";
 import { getAudit, getIssues, type IssueWithExplanation } from "@/lib/audit-data";
@@ -41,12 +42,18 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
     return (
       <div className="flex flex-col gap-6">
         {heading}
-        <ScanProgress auditId={audit.id} initialStatus={audit.status} />
+        <ScanProgress
+          auditId={audit.id}
+          initialStatus={audit.status}
+          initialProgress={audit.progress ?? null}
+          pageLimit={audit.pageLimit}
+        />
       </div>
     );
   }
 
   const issues = await getIssues(audit.id);
+  const pageCount = audit.stats?.pages ?? 1;
   const violations = issues.filter((i) => i.resultType === "violation");
   const needsReview = issues.filter((i) => i.resultType === "needs_review");
   const byImpact = audit.stats?.issuesByImpact ?? {
@@ -67,7 +74,7 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
         <p className="text-lg">
           {violations.length === 0
             ? "No problems were found by the automated checks."
-            : `${violations.length} ${violations.length === 1 ? "problem" : "problems"} found, grouped by cause.`}{" "}
+            : `${violations.length} ${violations.length === 1 ? "problem" : "problems"} found${pageCount > 1 ? ` on ${pageCount} pages` : ""}, grouped by cause.`}{" "}
           {needsReview.length > 0 &&
             `${needsReview.length} more ${needsReview.length === 1 ? "item needs" : "items need"} a human check.`}
         </p>
@@ -156,7 +163,10 @@ function IssueSection({
                   href={`/audits/${auditId}/issues/${issue.id}`}
                   className="text-blue-700 underline decoration-1 underline-offset-2 hover:decoration-2 dark:text-blue-300"
                 >
-                  {issue.explanation?.headline ?? issue.title}
+                  {issue.explanation?.headline ??
+                    plainRuleText(issue.ruleId)?.headline ??
+                    issue.title}
+                  {issue.colorScheme === "dark" && " (in dark mode)"}
                 </Link>
               </h3>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-neutral-700 dark:text-neutral-300">
@@ -166,6 +176,7 @@ function IssueSection({
                 />
                 <span>
                   {issue.occurrences} {issue.occurrences === 1 ? "occurrence" : "occurrences"}
+                  {issue.pagesAffected > 1 && ` on ${issue.pagesAffected} pages`}
                 </span>
                 {issue.wcagCriteria.length > 0 && <span>WCAG {issue.wcagCriteria.join(", ")}</span>}
               </div>

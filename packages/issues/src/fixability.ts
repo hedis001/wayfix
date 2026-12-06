@@ -79,6 +79,12 @@ const ASSISTED = new Set([
   "landmark-unique",
   "th-has-data-cells",
   "td-headers-attr",
+  // Keyboard checks
+  "kbd-focus-visible",
+  "kbd-focus-obscured",
+  "kbd-click-only",
+  "kbd-no-key-handler",
+  "kbd-skip-link",
 ]);
 
 export function fixabilityOf(ruleId: string): Fixability {

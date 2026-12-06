@@ -165,11 +165,49 @@ describe("groupFindings", () => {
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ ruleId: "region", occurrences: 2 });
   });
+
+  it("groups one component across pages and counts the pages", () => {
+    const issues = groupFindings([
+      finding("a"),
+      finding("b", { pageUrl: "https://shop.eu/cart" }),
+      finding("c", { pageUrl: "https://shop.eu/products/1" }),
+    ]);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ occurrences: 3, pagesAffected: 3 });
+  });
+
+  it("keeps dark-mode findings apart from light-mode ones", () => {
+    const issues = groupFindings([
+      finding("a", { ruleId: "color-contrast", impact: "serious" }),
+      finding("b", { ruleId: "color-contrast", impact: "serious", colorScheme: "dark" }),
+    ]);
+    expect(issues.map((i) => i.colorScheme).sort()).toEqual(["dark", "light"]);
+  });
+
+  it("maps keyboard checks like axe rules", () => {
+    const [issue] = groupFindings([
+      finding("a", { ruleId: "kbd-focus-obscured", tags: ["wcag22aa", "wcag2411", "keyboard"] }),
+    ]);
+    expect(issue).toMatchObject({ wcagCriteria: ["2.4.11"], fixability: "assisted" });
+  });
 });
 
 describe("plain-language texts", () => {
   it("covers the most common rules in non-technical words", () => {
-    for (const rule of ["image-alt", "button-name", "link-name", "label", "color-contrast"]) {
+    for (const rule of [
+      "image-alt",
+      "button-name",
+      "link-name",
+      "label",
+      "color-contrast",
+      "kbd-focus-visible",
+      "kbd-focus-obscured",
+      "kbd-focus-order",
+      "kbd-trap",
+      "kbd-click-only",
+      "kbd-no-key-handler",
+      "kbd-skip-link",
+    ]) {
       const text = plainRuleText(rule);
       expect(text?.headline).toBeTruthy();
       expect(text?.who.length).toBeGreaterThan(0);

@@ -254,6 +254,48 @@ const RULES: Record<string, PlainRuleText> = {
     why: "An automatic refresh interrupts people who read or navigate slowly and moves them away without warning.",
     fix: "Remove the timed meta refresh, or let the user control it.",
   },
+  "kbd-focus-visible": {
+    headline: "Keyboard users can't see where they are on the page",
+    who: [KB, LV],
+    why: "People who use a keyboard instead of a mouse rely on a visible outline to know which link or button is active. Without it, they are navigating blind.",
+    fix: "Give every focusable element a clear :focus-visible style, such as a 2px outline with good contrast. Never remove the outline without a replacement.",
+  },
+  "kbd-focus-obscured": {
+    headline: "Sticky bars hide the item keyboard users are on",
+    who: [KB, LV],
+    why: "When a cookie banner, sticky header or chat widget covers the active element, keyboard users cannot see what they are about to press.",
+    fix: "Add scroll-padding to the page for sticky headers and footers, or make banners dismissible and keep them out of the way of focused content.",
+  },
+  "kbd-focus-order": {
+    headline: "The keyboard moves through the page in a confusing order",
+    who: [KB, SR, COG],
+    why: "If pressing Tab jumps around the page instead of following what people see, they lose their place and may miss content.",
+    fix: "Make the source order match the visual order, and avoid positive tabindex values or CSS that reorders interactive content.",
+  },
+  "kbd-trap": {
+    headline: "Keyboard users get stuck and cannot leave part of the page",
+    who: [KB, SR],
+    why: "Someone who cannot use a mouse is trapped: they cannot reach the rest of the page, and often have to leave the site.",
+    fix: "Make sure Tab and Shift+Tab can always move focus out of every component. Only modal dialogs should keep focus inside, and they must close with Escape.",
+  },
+  "kbd-click-only": {
+    headline: "Some controls only work with a mouse",
+    who: [KB, SR, VC, MOTOR],
+    why: "Elements that react to clicks but cannot be reached with the keyboard are unusable for keyboard, switch and many screen reader users.",
+    fix: 'Use a real <button> or <a href> for anything clickable. If a custom element is unavoidable, add tabindex="0", a role and keyboard handlers.',
+  },
+  "kbd-no-key-handler": {
+    headline: "Custom buttons don't work with the Enter or Space key",
+    who: [KB, SR],
+    why: "Keyboard users can reach these controls, but pressing Enter or Space does nothing, so they cannot use them.",
+    fix: "Replace the custom control with a native <button>, or handle Enter and Space in a keydown handler as a button would.",
+  },
+  "kbd-skip-link": {
+    headline: "Keyboard users must go through the whole menu on every page",
+    who: [KB],
+    why: "Without a skip link, people who navigate with the keyboard press Tab many times on every page before reaching the content.",
+    fix: 'Add a "Skip to main content" link as the first focusable element, visible when focused, pointing to the <main> element.',
+  },
   "duplicate-id": {
     headline: "Some elements share the same id",
     who: [SR],

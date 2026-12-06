@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 
-export function ScanForm() {
+/** `canCheck50`: the user is signed in and has at least one verified site. */
+export function ScanForm({ canCheck50 = false }: { canCheck50?: boolean }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -12,7 +13,9 @@ export function ScanForm() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
-    const url = new FormData(event.currentTarget).get("url")?.toString().trim() ?? "";
+    const form = new FormData(event.currentTarget);
+    const url = form.get("url")?.toString().trim() ?? "";
+    const pageLimit = Number(form.get("pages") ?? 1) || 1;
     if (!url) {
       setError("Enter the address of the page to check, for example shop.example.com.");
       inputRef.current?.focus();
@@ -25,7 +28,7 @@ export function ScanForm() {
       const res = await fetch("/api/v1/audits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, pageLimit }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -66,12 +69,29 @@ export function ScanForm() {
           aria-disabled={pending}
           className="min-h-11 rounded-md bg-blue-700 px-5 font-medium text-white hover:bg-blue-800 aria-disabled:cursor-progress aria-disabled:opacity-80"
         >
-          {pending ? "Starting…" : "Check page"}
+          {pending ? "Starting…" : "Check"}
         </button>
       </div>
       <p id="url-hint" className="text-sm text-neutral-700 dark:text-neutral-300">
-        One public page per check, free and without an account.
+        Any public page, free and without an account.
       </p>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-base font-medium">How much to check</legend>
+        <label className="flex min-h-11 items-center gap-3">
+          <input type="radio" name="pages" value="1" defaultChecked className="size-5" />
+          This page only
+        </label>
+        <label className="flex min-h-11 items-center gap-3">
+          <input type="radio" name="pages" value="5" className="size-5" />
+          Up to 5 pages, following links from this one
+        </label>
+        {canCheck50 && (
+          <label className="flex min-h-11 items-center gap-3">
+            <input type="radio" name="pages" value="50" className="size-5" />
+            Up to 50 pages (only on your verified sites)
+          </label>
+        )}
+      </fieldset>
       <p id="url-error" role="alert" className="text-sm font-medium text-red-800 dark:text-red-300">
         {error}
       </p>

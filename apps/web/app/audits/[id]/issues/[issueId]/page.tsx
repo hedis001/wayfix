@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getCriterion } from "@wayfix/issues";
+import { getCriterion, plainRuleText } from "@wayfix/issues";
 import { ElementHighlighter } from "@/components/element-highlighter";
 import { ImpactBadge } from "@/components/impact-badge";
 import { getIssue } from "@/lib/audit-data";
@@ -38,7 +38,8 @@ export default async function IssuePage({ params }: PageProps<"/audits/[id]/issu
 
       <header className="flex flex-col gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">
-          {explanation?.headline ?? issue.title}
+          {explanation?.headline ?? plainRuleText(issue.ruleId)?.headline ?? issue.title}
+          {issue.colorScheme === "dark" && " (in dark mode)"}
         </h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-neutral-700 dark:text-neutral-300">
           <ImpactBadge impact={issue.impact} needsReview={issue.resultType === "needs_review"} />
@@ -165,7 +166,8 @@ export default async function IssuePage({ params }: PageProps<"/audits/[id]/issu
                 Occurrence {index + 1}
                 <span className="font-normal text-neutral-700 dark:text-neutral-300">
                   {" "}
-                  on {finding.page.title || finding.page.url}
+                  on {finding.page.title || finding.page.url} ({finding.viewport}
+                  {finding.colorScheme === "dark" ? ", dark mode" : ""})
                 </span>
               </h3>
               {finding.cropKey && (

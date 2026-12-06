@@ -30,8 +30,9 @@ const TOP_PRIORITIES = 5;
 function plainText(issue: ReportIssue) {
   const ai = issue.explanation;
   const own = plainRuleText(issue.ruleId);
+  const headline = ai?.headline ?? own?.headline ?? issue.title;
   return {
-    headline: ai?.headline ?? own?.headline ?? issue.title,
+    headline: issue.colorScheme === "dark" ? `${headline} (in dark mode)` : headline,
     who: ai?.whoIsAffected ?? own?.who ?? [],
     why: ai?.explanation ?? own?.why ?? `${issue.description}.`,
     fix: ai?.howToFix ?? own?.fix ?? `${issue.title}.`,
@@ -47,17 +48,19 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-function verdict(byImpact: Record<Impact, number>, total: number): string {
+function verdict(byImpact: Record<Impact, number>, total: number, pageCount: number): string {
+  const it = pageCount > 1 ? "this site" : "this page";
+  const It = pageCount > 1 ? "This site" : "This page";
   if (total === 0) {
-    return "The automated checks found no problems on this page. That is a good sign, but it does not mean the page is fully accessible: the manual checks below still need a person.";
+    return `The automated checks found no problems on ${it}. That is a good sign, but it does not mean ${it} is fully accessible: the manual checks below still need a person.`;
   }
   if (byImpact.critical > 0) {
-    return "Some visitors cannot use parts of this page at all. The critical problems below should be fixed first: they block people who rely on a screen reader, a keyboard or other assistive technology.";
+    return `Some visitors cannot use parts of ${it} at all. The critical problems below should be fixed first: they block people who rely on a screen reader, a keyboard or other assistive technology.`;
   }
   if (byImpact.serious > 0) {
-    return "Visitors with disabilities can use this page, but some important tasks are very hard for them. Fixing the serious problems below will make the biggest difference.";
+    return `Visitors with disabilities can use ${it}, but some important tasks are very hard for them. Fixing the serious problems below will make the biggest difference.`;
   }
-  return "This page has no blocking problems, but it has issues that cause frustration for some visitors. They are usually quick to fix.";
+  return `${It} has no blocking problems, but it has issues that cause frustration for some visitors. They are usually quick to fix.`;
 }
 
 export default async function FullReportPage({ params }: PageProps<"/audits/[id]/report">) {
@@ -90,6 +93,12 @@ export default async function FullReportPage({ params }: PageProps<"/audits/[id]
   const failedIds = [...failed.keys()].sort(compareCriterionIds);
   const bestPractices = violations.filter((i) => i.wcagCriteria.length === 0);
   const page = pages[0];
+  // Pages are stored once per viewport; the report counts and lists each address once.
+  const distinctPages = [...new Map(pages.map((p) => [p.finalUrl ?? p.url, p] as const)).values()];
+  const pageCount = distinctPages.length;
+  const viewports = audit.stats?.viewports ?? [
+    audit.stats?.viewport ?? page?.viewport ?? "desktop",
+  ];
   const anchor = (issue: ReportIssue) => `issue-${issue.id}`;
 
   return (
@@ -107,10 +116,10 @@ export default async function FullReportPage({ params }: PageProps<"/audits/[id]
           Accessibility audit report
         </p>
         <h1 className="text-3xl font-semibold tracking-tight">
-          {page?.title || new URL(audit.startUrl).hostname}
+          {(pageCount === 1 && page?.title) || new URL(audit.startUrl).hostname}
         </h1>
         <dl className="grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="font-medium">Address checked</dt>
+          <dt className="font-medium">{pageCount > 1 ? "Start address" : "Address checked"}</dt>
           <dd className="break-all">{page?.finalUrl ?? audit.startUrl}</dd>
           <dt className="font-medium">Date</dt>
           <dd>{formatDate(audit.finishedAt)}</dd>
@@ -118,8 +127,9 @@ export default async function FullReportPage({ params }: PageProps<"/audits/[id]
           <dd>{WCAG_STANDARD} levels A and AA, and EN 301 549 (chapter 9)</dd>
           <dt className="font-medium">Scope</dt>
           <dd>
-            {plural(pages.length, "page", "pages")}, automated checks only. See “What this report
-            cannot tell you”.
+            {plural(pageCount, "page", "pages")}
+            {pageCount > 1 ? " found by following links on the site" : ""}, automated checks only.
+            See “What this report cannot tell you”.
           </dd>
         </dl>
         <div>
@@ -167,12 +177,13 @@ export default async function FullReportPage({ params }: PageProps<"/audits/[id]
         </div>
 
         <Block title="The short version" id="verdict">
-          <p className="text-lg">{verdict(byImpact, violations.length)}</p>
+          <p className="text-lg">{verdict(byImpact, violations.length, pageCount)}</p>
           <p>
             We found{" "}
             <strong>
               {plural(violations.length, "problem", "problems")} (
-              {plural(occurrences, "place", "places")} on the page)
+              {plural(occurrences, "place", "places")}
+              {pageCount > 1 ? ` across ${plural(pageCount, "page", "pages")}` : " on the page"})
             </strong>
             . Problems are grouped by cause: fixing one usually fixes every place it appears.
             {needsReview.length > 0 &&
@@ -246,7 +257,12 @@ export default async function FullReportPage({ params }: PageProps<"/audits/[id]
                     </h4>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-neutral-700 dark:text-neutral-300">
                       <ImpactBadge impact={issue.impact} />
-                      <span>{plural(issue.occurrences, "place", "places")}</span>
+                      <span>
+                        {plural(issue.occurrences, "place", "places")}
+                        {issue.pagesAffected > 1
+                          ? ` on ${plural(issue.pagesAffected, "page", "pages")}`
+                          : ""}
+                      </span>
                       <span>{EFFORT_MEANING[issue.fixability].label}</span>
                     </div>
                     <p>{text.why}</p>
@@ -328,15 +344,50 @@ export default async function FullReportPage({ params }: PageProps<"/audits/[id]
               axe-core{audit.stats?.axeVersion ? ` ${audit.stats.axeVersion}` : ""} in Chromium,
               rule sets wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa and best-practice
             </dd>
-            <dt className="font-medium">Viewport</dt>
+            <dt className="font-medium">{viewports.length > 1 ? "Viewports" : "Viewport"}</dt>
             <dd>
-              {(audit.stats?.viewport ?? page?.viewport ?? "desktop") === "mobile"
-                ? "Mobile, 390 × 844"
-                : "Desktop, 1280 × 800"}
+              {viewports
+                .map((v) => (v === "mobile" ? "mobile, 390 × 844" : "desktop, 1280 × 800"))
+                .join("; ")}
             </dd>
+            {audit.stats?.viewports && (
+              <>
+                <dt className="font-medium">Keyboard</dt>
+                <dd>
+                  Tab-key walk through every page ({viewports[0]}): focus visibility (pixel
+                  comparison with and without focus), focus hidden by sticky content, focus order,
+                  keyboard traps, click-only controls and skip links
+                  {audit.stats.keyboardIncomplete
+                    ? `. The walk could not finish on ${plural(audit.stats.keyboardIncomplete, "page", "pages")} (trap, modal dialog or time limit)`
+                    : ""}
+                </dd>
+                <dt className="font-medium">Dark mode</dt>
+                <dd>
+                  {audit.stats.darkModePages
+                    ? `Colour contrast re-checked with the dark colour scheme on ${plural(audit.stats.darkModePages, "page", "pages")} that support it`
+                    : "The pages do not change with the dark colour scheme, so it was not checked separately"}
+                </dd>
+              </>
+            )}
+            {audit.stats?.crawl && (
+              <>
+                <dt className="font-medium">Crawl</dt>
+                <dd>
+                  Up to {plural(audit.pageLimit, "page", "pages")}, same site, at most 3 links deep,
+                  robots.txt respected
+                  {audit.stats.crawl.usedSitemap ? ", sitemap.xml read" : ""}.{" "}
+                  {audit.stats.crawl.skippedAsTemplate > 0 &&
+                    `${plural(audit.stats.crawl.skippedAsTemplate, "page was", "pages were")} skipped as repeats of a page type already checked (for example, other product pages). `}
+                  {audit.stats.crawl.skippedByRobots > 0 &&
+                    `${plural(audit.stats.crawl.skippedByRobots, "page was", "pages were")} excluded by robots.txt. `}
+                  {audit.stats.crawl.pagesFailed > 0 &&
+                    `${plural(audit.stats.crawl.pagesFailed, "page", "pages")} could not be loaded.`}
+                </dd>
+              </>
+            )}
             <dt className="font-medium">Pages</dt>
             <dd>
-              {pages.map((p) => (
+              {distinctPages.map((p) => (
                 <span key={p.id} className="block break-all">
                   {p.finalUrl ?? p.url} (HTTP {p.statusCode ?? "–"})
                 </span>
@@ -345,7 +396,8 @@ export default async function FullReportPage({ params }: PageProps<"/audits/[id]
             <dt className="font-medium">Grouping</dt>
             <dd>
               Findings are grouped into issues by rule and element signature (tag, stable classes,
-              role, key attributes, landmark path). Page-structure rules form one issue each.
+              role, key attributes, landmark path), across pages and viewports, so a shared
+              component counts once. Page-structure rules form one issue each.
             </dd>
             <dt className="font-medium">Results</dt>
             <dd>
@@ -543,7 +595,10 @@ function TechnicalIssue({
         </h4>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-neutral-700 dark:text-neutral-300">
           <ImpactBadge impact={issue.impact} needsReview={needsReview} />
-          <span>{plural(issue.occurrences, "occurrence", "occurrences")}</span>
+          <span>
+            {plural(issue.occurrences, "occurrence", "occurrences")}
+            {issue.pagesAffected > 1 ? ` on ${plural(issue.pagesAffected, "page", "pages")}` : ""}
+          </span>
           <span>Fix: {EFFORT_MEANING[issue.fixability].label.toLowerCase()}</span>
         </div>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
@@ -607,6 +662,14 @@ function TechnicalIssue({
               key={finding.id}
               className="flex break-inside-avoid flex-col gap-2 rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-900"
             >
+              <p className="break-all">
+                <span className="font-medium">Page: </span>
+                {finding.pageUrl}{" "}
+                <span className="text-neutral-700 dark:text-neutral-300">
+                  ({finding.viewport}
+                  {finding.colorScheme === "dark" ? ", dark mode" : ""})
+                </span>
+              </p>
               <p>
                 <span className="font-medium">Selector: </span>
                 <code className="break-all">{finding.selector}</code>

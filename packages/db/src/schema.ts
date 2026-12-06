@@ -1,5 +1,5 @@
-// Database schema (plan section 10). M1 has the tables a single-page scan needs; users, sites,
-// fixes, pull requests and reports arrive with the milestones that use them.
+// Database schema (plan section 10). M1 and M2 have the tables URL audits need, plus users,
+// sessions and sites; fixes, pull requests and reports arrive with the milestones that use them.
 // Raw scanner output goes into JSONB so the schema stays stable while rules evolve; large
 // artefacts (screenshots, HTML snapshots) live in object storage and are referenced by key.
 import { sql } from "drizzle-orm";
@@ -12,6 +12,7 @@ import {
   real,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -34,14 +35,93 @@ export type AuditStats = {
   /** Scan engine and settings, for the report's methodology section (absent on older audits). */
   axeVersion?: string;
   viewport?: string;
+  /** Viewports each page was scanned in (M2; older audits have `viewport` only). */
+  viewports?: string[];
+  /** Crawl summary (M2). */
+  crawl?: {
+    pagesFailed: number;
+    skippedByRobots: number;
+    skippedAsTemplate: number;
+    usedSitemap: boolean;
+  };
+  /** Pages whose dark colour scheme was checked for contrast. */
+  darkModePages?: number;
+  /** Pages where the keyboard walk could not finish (trap, modal or time limit). */
+  keyboardIncomplete?: number;
+};
+
+/** Live progress while an audit runs, read by the progress stream. */
+export type AuditProgress = {
+  stage: AuditStatus;
+  pagesFound: number;
+  pagesDone: number;
+  currentUrl?: string;
+  updatedAt: string;
 };
 
 export type BoundingBox = { x: number; y: number; width: number; height: number };
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  githubId: text("github_id").notNull().unique(),
+  login: text("login").notNull(),
+  name: text("name"),
+  /** Primary verified email from GitHub, when the user shares one. */
+  email: text("email"),
+  avatarUrl: text("avatar_url"),
+  locale: text("locale").notNull().default("en"),
+  createdAt: createdAt(),
+  lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
+});
+
+/** Server-side sessions: the cookie holds a random token, the table only its SHA-256 hash. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+export const SITE_VERIFICATION_METHODS = ["dns", "meta"] as const;
+
+/**
+ * A site a user wants to audit. Crawls of more than 5 pages need it verified (plan section 12):
+ * a DNS TXT record or a meta tag on the homepage carrying the site's token.
+ */
+export const sites = pgTable(
+  "sites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Normalised origin, e.g. "https://shop.example.com". */
+    origin: text("origin").notNull(),
+    /** Hostname without "www.", used to match audits to the site. */
+    hostKey: text("host_key").notNull(),
+    verificationToken: text("verification_token").notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    verificationMethod: text("verification_method", { enum: SITE_VERIFICATION_METHODS }),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    lastCheckError: text("last_check_error"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("sites_owner_origin_idx").on(t.ownerId, t.origin)],
+);
+
 export const audits = pgTable("audits", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** Null for anonymous audits. */
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
   mode: text("mode", { enum: ["url", "repo"] })
     .notNull()
     .default("url"),
@@ -59,6 +139,7 @@ export const audits = pgTable("audits", {
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   error: text("error"),
   stats: jsonb("stats").$type<AuditStats>(),
+  progress: jsonb("progress").$type<AuditProgress>(),
 });
 
 export const pages = pgTable(
@@ -71,6 +152,9 @@ export const pages = pgTable(
     url: text("url").notNull(),
     finalUrl: text("final_url"),
     templateKey: text("template_key"),
+    /** Link depth from the start page: 0 for the start page. */
+    depth: integer("depth").notNull().default(0),
+    domHash: text("dom_hash"),
     title: text("title"),
     statusCode: integer("status_code"),
     viewport: text("viewport").notNull().default("desktop"),
@@ -97,6 +181,10 @@ export const issues = pgTable(
       .default("axe"),
     /** "needs_review" is axe's "incomplete": a human (or later an AI check) must decide. */
     resultType: text("result_type", { enum: ["violation", "needs_review"] }).notNull(),
+    /** Issues found only with the dark colour scheme are kept apart from light ones. */
+    colorScheme: text("color_scheme", { enum: ["light", "dark"] })
+      .notNull()
+      .default("light"),
     impact: text("impact", { enum: ["critical", "serious", "moderate", "minor"] }),
     wcagCriteria: text("wcag_criteria").array().notNull(),
     en301549Clauses: text("en301549_clauses").array().notNull(),
@@ -130,6 +218,9 @@ export const findings = pgTable(
       .notNull()
       .references(() => pages.id, { onDelete: "cascade" }),
     viewport: text("viewport").notNull(),
+    colorScheme: text("color_scheme", { enum: ["light", "dark"] })
+      .notNull()
+      .default("light"),
     selector: text("selector").notNull(),
     htmlSnippet: text("html_snippet").notNull(),
     failureSummary: text("failure_summary"),
@@ -164,6 +255,8 @@ export const ruleExplanations = pgTable(
 );
 
 export type Audit = typeof audits.$inferSelect;
+export type User = typeof users.$inferSelect;
+export type Site = typeof sites.$inferSelect;
 export type Page = typeof pages.$inferSelect;
 export type Issue = typeof issues.$inferSelect;
 export type Finding = typeof findings.$inferSelect;
